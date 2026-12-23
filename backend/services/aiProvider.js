@@ -52,19 +52,30 @@ export async function streamCompletion(messages, signal) {
   }
 
   if (!response.ok) {
+    const statusMessages = {
+      401: ['The AI provider rejected its API key. Check the key in the backend environment settings.', 'PROVIDER_AUTH_FAILED'],
+      402: ['The AI provider account may have insufficient credits or an exhausted free-model quota.', 'PROVIDER_QUOTA_EXCEEDED'],
+      403: ['The AI provider denied access to this model. Check the account permissions and model availability.', 'PROVIDER_ACCESS_DENIED'],
+      404: ['The configured AI model or provider endpoint was not found. Check AI_BASE_URL and AI_MODEL.', 'PROVIDER_MODEL_NOT_FOUND'],
+    };
+    const [rejectionMessage, rejectionCode] = (!isOllama ? statusMessages[response.status] : null) ?? [
+      isOllama
+        ? 'Ollama could not run the selected model. Check that the model is installed with `ollama list`.'
+        : `The AI provider rejected the request (HTTP ${response.status}). Check the provider configuration.`,
+      'PROVIDER_REJECTED',
+    ];
     throw new ProviderError(
       response.status === 429
         ? 'The AI provider is rate limiting requests. Please wait a moment and try again.'
-        : isOllama
-          ? 'Ollama could not run the selected model. Check that the model is installed with `ollama list`.'
-          : 'The AI provider rejected the request. Check the provider configuration and try again.',
+        : rejectionMessage,
       response.status === 429 ? 429 : 502,
-      response.status === 429 ? 'PROVIDER_RATE_LIMIT' : 'PROVIDER_REJECTED',
+      response.status === 429 ? 'PROVIDER_RATE_LIMIT' : rejectionCode,
     );
   }
   if (!response.body) throw new ProviderError('The AI provider returned an empty response.');
   return response.body;
 }
+
 export async function generateImage(prompt, referenceImages, signal) {
   if (config.provider !== 'openai-compatible' || !config.apiKey) {
     throw new ProviderError('Image generation requires a configured OpenRouter-compatible provider and API key.', 503, 'IMAGE_GENERATION_UNAVAILABLE');
